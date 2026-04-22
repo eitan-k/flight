@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flight Simulator</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="layout">
+    <section class="panel">
+      <h1>Flight Simulator</h1>
+      <div class="status-row">
+        <span>Connection:</span>
+        <strong id="conn-status">connecting</strong>
+      </div>
+      <div class="status-row">
+        <span>Active:</span>
+        <strong id="active-kind">idle</strong>
+      </div>
+      <div class="status-row">
+        <span>Command ID:</span>
+        <code id="active-command-id">-</code>
+      </div>
+      <div id="telemetry" class="telemetry"></div>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="goto" type="button">Goto</button>
+        <button class="tab" data-tab="trajectory" type="button">Trajectory</button>
+        <button class="tab" data-tab="stop" type="button">Stop</button>
+        <button class="tab" data-tab="hold" type="button">Hold</button>
+      </div>
+
+      <section class="tab-content active" data-panel="goto">
+        <p class="hint">Click the map to fill target coordinates.</p>
+        <label>Latitude <input id="goto-lat" type="number" step="0.000001"></label>
+        <label>Longitude <input id="goto-lon" type="number" step="0.000001"></label>
+        <label>Altitude (m) <input id="goto-alt" type="number" step="1" value="1200"></label>
+        <label>Speed (m/s, optional) <input id="goto-speed" type="number" step="1"></label>
+        <button id="send-goto" type="button">Send Goto</button>
+      </section>
+
+      <section class="tab-content" data-panel="trajectory">
+        <p class="hint">Click the map to add waypoints.</p>
+        <div class="trajectory-tools">
+          <button id="clear-waypoints" type="button">Clear</button>
+          <span id="waypoint-count">0 points</span>
+        </div>
+        <label>Loop <input id="trajectory-loop" type="number" step="1" value="0"></label>
+        <label>Waypoint altitude (m) <input id="trajectory-alt" type="number" step="1" value="1200"></label>
+        <label>Waypoint speed (m/s, optional) <input id="trajectory-speed" type="number" step="1"></label>
+        <button id="send-trajectory" type="button">Submit Trajectory</button>
+      </section>
+
+      <section class="tab-content" data-panel="stop">
+        <p class="hint">Command return-to-spawn.</p>
+        <button id="send-stop" type="button">Send Stop</button>
+      </section>
+
+      <section class="tab-content" data-panel="hold">
+        <p class="hint">Freeze aircraft in place.</p>
+        <button id="send-hold" type="button">Send Hold</button>
+      </section>
+
+      <pre id="api-result" class="result">No command submitted yet.</pre>
+      <pre id="warning-log" class="result">No warnings.</pre>
+    </section>
+
+    <section id="map" class="map"></section>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="/app.js"></script>
+</body>
+</html>
