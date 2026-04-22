@@ -45,6 +45,8 @@ func main() {
 	defaultSpeed := flag.Float64("default-speed", 100, "default cruise speed in m/s")
 	tolHoriz := flag.Float64("tol-horiz-m", 50, "horizontal arrival tolerance in meters")
 	tolVert := flag.Float64("tol-vert-m", 10, "vertical arrival tolerance in meters")
+	humidityEnabled := flag.Bool("humidity", false, "enable humidity effect")
+	humidityValue := flag.Float64("humidity-value", 0, "humidity value in [0,1]")
 	windEnabled := flag.Bool("wind", false, "enable wind effect")
 	windSpeed := flag.Float64("wind-speed", 0, "wind speed in m/s")
 	windFromDeg := flag.Float64("wind-from-deg", 0, "direction wind is blowing from in degrees")
@@ -66,6 +68,14 @@ func main() {
 	warningStream := pubsub.NewBroadcaster[sim.Warning]()
 	var envEffects []env.Environment
 	var envNames []string
+	if *humidityEnabled {
+		envEffects = append(envEffects, env.Humidity{
+			Value:    *humidityValue,
+			MaxSpeed: *defaultSpeed,
+			VzMax:    *vzMax,
+		})
+		envNames = append(envNames, "humidity")
+	}
 	if *windEnabled {
 		envEffects = append(envEffects, env.Wind{
 			SpeedMS: *windSpeed,
