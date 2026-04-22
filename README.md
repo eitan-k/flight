@@ -1,8 +1,10 @@
 # Airborne Flight Simulator Backend
 
-Go HTTP/JSON backend that simulates a single aircraft with an actor-style sim loop and command endpoints.
+Go HTTP/JSON backend that simulates a single aircraft in real time with an actor-style sim loop, REST command API, SSE state stream, environment effects (wind/humidity/terrain), and an embedded Leaflet control UI.
 
-## Quickstart (Windows PowerShell)
+## Build and run
+
+### Windows PowerShell
 
 ```powershell
 go build ./...
@@ -10,7 +12,7 @@ go run ./cmd/flightsim
 curl.exe -s http://127.0.0.1:8080/health
 ```
 
-## Quickstart (bash)
+### Bash
 
 ```bash
 go build ./...
@@ -18,33 +20,87 @@ go run ./cmd/flightsim
 curl -s http://127.0.0.1:8080/health
 ```
 
-## API Examples (placeholder)
+The UI is served at <http://127.0.0.1:8080/>.
 
-- `GET /health`
-- `GET /state`
-- `POST /command/goto`
-- `POST /command/trajectory`
-- `POST /command/stop`
-- `POST /command/hold`
-- `GET /stream`
+## API examples
 
-Detailed `curl.exe` and PowerShell examples are added in later milestones.
+### Health
+
+```powershell
+curl.exe -s http://127.0.0.1:8080/health
+Invoke-RestMethod http://127.0.0.1:8080/health
+```
+
+### State
+
+```powershell
+curl.exe -s http://127.0.0.1:8080/state
+Invoke-RestMethod http://127.0.0.1:8080/state
+```
+
+### Goto
+
+```powershell
+curl.exe -s -X POST http://127.0.0.1:8080/command/goto `
+  -H "Content-Type: application/json" `
+  -d '{\"lat\":32.10,\"lon\":34.80,\"alt\":1200,\"speed\":120}'
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/command/goto -ContentType application/json `
+  -Body '{"lat":32.10,"lon":34.80,"alt":1200,"speed":120}'
+```
+
+### Trajectory (triangle, loop twice)
+
+```powershell
+$body = '{"waypoints":[{"lat":32.10,"lon":34.80,"alt":1200},{"lat":32.12,"lon":34.82,"alt":1300},{"lat":32.08,"lon":34.82,"alt":1100}],"loop":2}'
+curl.exe -s -X POST http://127.0.0.1:8080/command/trajectory -H "Content-Type: application/json" -d $body
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/command/trajectory -ContentType application/json -Body $body
+```
+
+### Stop and hold
+
+```powershell
+curl.exe -s -X POST http://127.0.0.1:8080/command/stop -H "Content-Type: application/json" -d '{}'
+curl.exe -s -X POST http://127.0.0.1:8080/command/hold -H "Content-Type: application/json" -d '{}'
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/command/stop -ContentType application/json -Body '{}'
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/command/hold -ContentType application/json -Body '{}'
+```
+
+### Stream (SSE)
+
+```powershell
+curl.exe -N http://127.0.0.1:8080/stream
+```
+
+## Embedded UI
+
+- Open <http://127.0.0.1:8080/> to see the Leaflet map.
+- Live aircraft updates come from `/stream` (`event: state`).
+- `warning` events are shown in the warning panel.
+- Use tabs to submit `goto`, `trajectory`, `stop`, or `hold`.
+- In `goto`, click on map to fill lat/lon.
+- In `trajectory`, click to add waypoints and submit with `loop`.
+
+### Screenshot
+
+Screenshot capture should be done locally after launching the service because this execution environment is terminal-only.
 
 ## Assumptions + tradeoffs
 
-These locked decisions are copied from the execution plan.
+Locked decisions and defaults:
 
-- Lat/lon are degrees; altitude is meters; speed is m/s; heading is degrees clockwise from north in `[0, 360)`.
-- Distance and bearing use an equirectangular approximation with `R = 6_371_000` m.
-- Wall-clock simulation runs at 20 Hz (`dt = 50 ms`), with `timestamp_unix_ms = time.Now().UnixMilli()`.
-- A single sim-actor goroutine owns mutable aircraft state (no state mutex).
-- Command channel is buffered to 16; command enqueue timeout is 100 ms, returning `503 BACKPRESSURE` on timeout.
-- Snapshot publication uses `atomic.Pointer[Snapshot]`; `/state` reads with `.Load()`.
-- Turn rate cap defaults to `3 deg/s`; vertical uses P-control (`kp=0.5`) with `vz_max=5 m/s`.
-- Horizontal accel/decel cap defaults to `2 m/s^2`; default cruise speed is `100 m/s`.
-- Arrival tolerance defaults to 50 m horizontal and 10 m vertical; pass-abeam is not implemented.
-- Command semantics: new goto/trajectory overrides active command; stop returns to spawn then idles; hold freezes in place.
-- External dependencies are limited to Go standard library only.
+- Units: lat/lon in degrees, altitude in meters, speed in m/s, heading in `[0,360)`.
+- Position math uses equirectangular approximation with Earth radius `R = 6_371_000`.
+- Sim loop is wall-clock at 20 Hz (`dt=50ms`), with `timestamp_unix_ms = time.Now().UnixMilli()`.
+- Single sim-actor goroutine owns mutable state; command ingestion is channel-based.
+- Command channel depth is `16`; enqueue timeout is `100ms` and returns `503 BACKPRESSURE`.
+- Latest snapshot is published via `atomic.Pointer`; `/state` reads via `.Load()`.
+- Broadcaster uses per-subscriber channel depth `16`, drop-oldest, and overflow kick at `200` consecutive drops.
+- Horizontal control defaults: turn rate `3 deg/s`, accel cap `2 m/s^2`, default speed `100 m/s`.
+- Vertical control defaults: `vz_p_gain=0.5`, `vz_max=5 m/s`.
+- Arrival tolerance defaults: `50m` horizontal, `10m` vertical.
+- Command semantics: new goto/trajectory supersedes active command; stop is RTL-to-spawn then idle; hold freezes in place.
+- Environment order per tick: humidity caps, then wind drift, then terrain clamp.
+- Dependencies are Go standard library only.
 
 ## Architecture
 
@@ -67,4 +123,46 @@ flowchart LR
   Ctx[Root context] -.cancel.-> Actor
   Ctx -.cancel.-> Bcast
   Ctx -.cancel.-> HTTP[http.Server]
+```
+
+## Flag reference
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--addr` | `127.0.0.1:8080` | HTTP listen address |
+| `--log-level` | `info` | `debug`/`info`/`warn`/`error` |
+| `--start-lat` | `32.0853` | Spawn latitude |
+| `--start-lon` | `34.7818` | Spawn longitude |
+| `--start-alt` | `1000` | Spawn altitude (m) |
+| `--turn-rate-dps` | `3` | Max turn rate (deg/sec) |
+| `--vz-max` | `5` | Max abs vertical speed (m/s) |
+| `--vz-p-gain` | `0.5` | P gain on altitude error |
+| `--accel-max` | `2` | Max abs horizontal accel (m/s²) |
+| `--default-speed` | `100` | Cruise when command omits speed (m/s) |
+| `--tol-horiz-m` | `50` | Horizontal arrival tolerance |
+| `--tol-vert-m` | `10` | Vertical arrival tolerance |
+| `--wind` | `false` | Enable wind |
+| `--wind-speed` | `0` | Wind speed (m/s) |
+| `--wind-from-deg` | `0` | Direction wind is blowing from (meteorological) |
+| `--humidity` | `false` | Enable humidity |
+| `--humidity-value` | `0` | Humidity in [0,1] |
+| `--terrain` | `false` | Enable terrain |
+| `--terrain-seed` | `42` | Terrain RNG seed |
+| `--terrain-safety` | `30` | Safety margin above terrain (m) |
+
+## Known limitations
+
+- Pass-abeam waypoint capture is not implemented; arrival uses fixed distance/altitude tolerances.
+- Terrain model is synthetic value noise and is not geospatially realistic.
+- SSE has no `Last-Event-ID` replay; reconnect gets live state only.
+
+## Push to GitHub (after local verification)
+
+Keep module path as `flightsim` while developing locally. Before pushing publicly:
+
+```powershell
+go mod edit -module github.com/<user>/<repo>
+go mod tidy
+git remote add origin https://github.com/<user>/<repo>.git
+git push -u origin main --tags
 ```
