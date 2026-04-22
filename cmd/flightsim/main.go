@@ -45,6 +45,9 @@ func main() {
 	defaultSpeed := flag.Float64("default-speed", 100, "default cruise speed in m/s")
 	tolHoriz := flag.Float64("tol-horiz-m", 50, "horizontal arrival tolerance in meters")
 	tolVert := flag.Float64("tol-vert-m", 10, "vertical arrival tolerance in meters")
+	windEnabled := flag.Bool("wind", false, "enable wind effect")
+	windSpeed := flag.Float64("wind-speed", 0, "wind speed in m/s")
+	windFromDeg := flag.Float64("wind-from-deg", 0, "direction wind is blowing from in degrees")
 	flag.Parse()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
@@ -61,6 +64,16 @@ func main() {
 	var snapshot atomic.Pointer[sim.Snapshot]
 	stateStream := pubsub.NewBroadcaster[sim.Snapshot]()
 	warningStream := pubsub.NewBroadcaster[sim.Warning]()
+	var envEffects []env.Environment
+	var envNames []string
+	if *windEnabled {
+		envEffects = append(envEffects, env.Wind{
+			SpeedMS: *windSpeed,
+			FromDeg: *windFromDeg,
+		})
+		envNames = append(envNames, "wind")
+	}
+	environment := env.NewComposite(envEffects...)
 	simCfg := sim.Config{
 		StartLat:      *startLat,
 		StartLon:      *startLon,
@@ -76,7 +89,7 @@ func main() {
 		Tick:          50 * time.Millisecond,
 		DrainDeadline: 100 * time.Millisecond,
 	}
-	go sim.Run(ctx, cmdCh, &snapshot, signalCh, env.NoEnv{}, simCfg)
+	go sim.Run(ctx, cmdCh, &snapshot, signalCh, environment, simCfg)
 	go func() {
 		for {
 			select {
@@ -95,7 +108,7 @@ func main() {
 	router := api.NewRouter(api.Handlers{
 		StartedAt: startedAt,
 		TickHz:    20,
-		EnvNames:  []string{},
+		EnvNames:  envNames,
 		CommandCh: cmdCh,
 		Snapshot:  &snapshot,
 		States:    stateStream,

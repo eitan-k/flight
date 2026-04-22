@@ -50,19 +50,25 @@ func StepOnce(st *AircraftState, dt time.Duration, cfg Config, environment env.E
 	st.VEast = st.Speed * math.Sin(hr)
 	st.VUp = vz
 
-	snap := SnapshotFromState(*st, c.Now())
-	adjustedAny, _ := environment.Apply(snap, dt)
-	adjusted, ok := adjustedAny.(Snapshot)
-	if ok {
-		st.VNorth = adjusted.VNorth
-		st.VEast = adjusted.VEast
-		st.VUp = adjusted.VUp
-	}
+	adjusted, _ := environment.Apply(env.Snapshot{
+		Lat:         st.Lat,
+		Lon:         st.Lon,
+		Alt:         st.Alt,
+		VNorth:      st.VNorth,
+		VEast:       st.VEast,
+		VUp:         st.VUp,
+		GroundSpeed: math.Hypot(st.VNorth, st.VEast),
+		HeadingDeg:  st.HeadingDeg,
+		CourseDeg:   st.CourseDeg,
+	}, dt)
+	st.VNorth = adjusted.VNorth
+	st.VEast = adjusted.VEast
+	st.VUp = adjusted.VUp
 
 	lat := st.Lat + (st.VNorth*dtS)/6_371_000.0*180.0/math.Pi
 	cosLat := math.Cos(lat * math.Pi / 180.0)
 	if math.Abs(cosLat) > 1e-9 {
-		st.Lon += (st.VEast*dtS)/(6_371_000.0*cosLat)*180.0/math.Pi
+		st.Lon += (st.VEast * dtS) / (6_371_000.0 * cosLat) * 180.0 / math.Pi
 	}
 	st.Lat = lat
 	st.Alt += st.VUp * dtS
