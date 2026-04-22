@@ -22,6 +22,7 @@ type Point struct {
 
 type Command struct {
 	Kind      string
+	Start     *Point
 	Target    *Point
 	Waypoints []Point
 }

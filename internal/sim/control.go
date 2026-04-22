@@ -8,7 +8,7 @@ import (
 	"flightsim/internal/geo"
 )
 
-func StepOnce(st *AircraftState, dt time.Duration, cfg Config, environment env.Environment) {
+func StepOnce(st *AircraftState, dt time.Duration, cfg Config, environment env.Environment) []string {
 	c := cfg.withDefaults()
 	dtS := dt.Seconds()
 
@@ -17,7 +17,7 @@ func StepOnce(st *AircraftState, dt time.Duration, cfg Config, environment env.E
 		st.VNorth = 0
 		st.VEast = 0
 		st.VUp = 0
-		return
+		return nil
 	}
 
 	var target *LatLonAlt
@@ -50,7 +50,7 @@ func StepOnce(st *AircraftState, dt time.Duration, cfg Config, environment env.E
 	st.VEast = st.Speed * math.Sin(hr)
 	st.VUp = vz
 
-	adjusted, _ := environment.Apply(env.Snapshot{
+	adjusted, warnings := environment.Apply(env.Snapshot{
 		Lat:         st.Lat,
 		Lon:         st.Lon,
 		Alt:         st.Alt,
@@ -81,10 +81,11 @@ func StepOnce(st *AircraftState, dt time.Duration, cfg Config, environment env.E
 	if target != nil && reached(*st, *target, c) {
 		if st.Active.Kind == "trajectory" && len(st.trajPoints) > 0 {
 			advanceTrajectory(st, c)
-			return
+			return warnings
 		}
 		toIdle(st)
 	}
+	return warnings
 }
 
 func advanceTrajectory(st *AircraftState, cfg Config) {

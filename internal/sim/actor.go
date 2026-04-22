@@ -49,8 +49,9 @@ func Run(ctx context.Context, in <-chan Command, snap *atomic.Pointer[Snapshot],
 				handleCommand(cmd)
 			}
 		case <-ticker.C:
-			StepOnce(&state, c.Tick, c, environment)
+			warnings := StepOnce(&state, c.Tick, c, environment)
 			out := SnapshotFromState(state, c.Now())
+			out.Warnings = warnings
 			snap.Store(&out)
 			select {
 			case signal <- struct{}{}:

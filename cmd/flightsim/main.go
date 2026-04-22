@@ -47,6 +47,9 @@ func main() {
 	tolVert := flag.Float64("tol-vert-m", 10, "vertical arrival tolerance in meters")
 	humidityEnabled := flag.Bool("humidity", false, "enable humidity effect")
 	humidityValue := flag.Float64("humidity-value", 0, "humidity value in [0,1]")
+	terrainEnabled := flag.Bool("terrain", false, "enable terrain effect")
+	terrainSeed := flag.Int64("terrain-seed", 42, "terrain noise seed")
+	terrainSafety := flag.Float64("terrain-safety", 30, "terrain safety margin in meters")
 	windEnabled := flag.Bool("wind", false, "enable wind effect")
 	windSpeed := flag.Float64("wind-speed", 0, "wind speed in m/s")
 	windFromDeg := flag.Float64("wind-from-deg", 0, "direction wind is blowing from in degrees")
@@ -83,6 +86,13 @@ func main() {
 		})
 		envNames = append(envNames, "wind")
 	}
+	if *terrainEnabled {
+		envEffects = append(envEffects, &env.Terrain{
+			Seed:    *terrainSeed,
+			SafetyM: *terrainSafety,
+		})
+		envNames = append(envNames, "terrain")
+	}
 	environment := env.NewComposite(envEffects...)
 	simCfg := sim.Config{
 		StartLat:      *startLat,
@@ -111,6 +121,14 @@ func main() {
 					continue
 				}
 				stateStream.Publish(*cur)
+				for _, w := range cur.Warnings {
+					code, msg := splitWarning(w)
+					warningStream.Publish(sim.Warning{
+						Code:    code,
+						Message: msg,
+						Context: map[string]any{"timestamp_unix_ms": cur.TimestampMs},
+					})
+				}
 			}
 		}
 	}()
@@ -123,6 +141,7 @@ func main() {
 		Snapshot:  &snapshot,
 		States:    stateStream,
 		Warnings:  warningStream,
+		Env:       environment,
 	})
 
 	server := &http.Server{
@@ -169,4 +188,12 @@ func main() {
 		slog.Error("http.serve.exit", "error", err.Error())
 		os.Exit(1)
 	}
+}
+
+func splitWarning(raw string) (string, string) {
+	parts := strings.SplitN(raw, ":", 2)
+	if len(parts) == 2 {
+		return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+	}
+	return "ENV_WARNING", raw
 }

@@ -31,7 +31,7 @@ func TestGotoConvergesToTarget(t *testing.T) {
 	applyCommand(&st, target, cfg)
 
 	for i := 0; i < 1200; i++ {
-		StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
+		_ = StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
 		if st.Active.Kind == "idle" {
 			return
 		}
@@ -45,7 +45,7 @@ func TestTurnRateCap(t *testing.T) {
 	st := NewInitialState(cfg)
 	applyCommand(&st, Goto{CommandID: "c2", Lat: st.Lat, Lon: st.Lon + 0.1, Alt: st.Alt}, cfg)
 
-	StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
+	_ = StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
 	if st.HeadingDeg > 3.01 {
 		t.Fatalf("heading step too large: %.2f", st.HeadingDeg)
 	}
@@ -56,7 +56,7 @@ func TestAccelCap(t *testing.T) {
 	st := NewInitialState(cfg)
 	applyCommand(&st, Goto{CommandID: "c3", Lat: st.Lat + 0.2, Lon: st.Lon, Alt: st.Alt}, cfg)
 	for i := 0; i < 20; i++ {
-		StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
+		_ = StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
 	}
 	if st.Speed < 1.95 || st.Speed > 2.05 {
 		t.Fatalf("after 1s expected speed ~2m/s got %.3f", st.Speed)
@@ -67,7 +67,7 @@ func TestArrivalFlipsIdleAndZeroSpeed(t *testing.T) {
 	cfg := testConfig()
 	st := NewInitialState(cfg)
 	applyCommand(&st, Goto{CommandID: "c4", Lat: st.Lat, Lon: st.Lon, Alt: st.Alt}, cfg)
-	StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
+	_ = StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
 	if st.Active.Kind != "idle" {
 		t.Fatalf("expected idle got %s", st.Active.Kind)
 	}
@@ -86,7 +86,7 @@ func TestTrajectoryLoopZeroReachesIdle(t *testing.T) {
 	}
 	applyCommand(&st, Trajectory{CommandID: "t0", Waypoints: wps, Loop: 0}, cfg)
 	for i := 0; i < 600; i++ {
-		StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
+		_ = StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
 		if st.Active.Kind == "idle" {
 			return
 		}
@@ -104,7 +104,7 @@ func TestTrajectoryFiniteLoopCompletes(t *testing.T) {
 	}
 	applyCommand(&st, Trajectory{CommandID: "t2", Waypoints: wps, Loop: 2}, cfg)
 	for i := 0; i < 1400; i++ {
-		StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
+		_ = StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
 	}
 	if st.Active.Kind != "idle" {
 		t.Fatalf("expected idle after finite loops got %s", st.Active.Kind)
@@ -121,7 +121,7 @@ func TestTrajectoryInfiniteStaysActive(t *testing.T) {
 	}
 	applyCommand(&st, Trajectory{CommandID: "ti", Waypoints: wps, Loop: -1}, cfg)
 	for i := 0; i < 900; i++ {
-		StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
+		_ = StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
 	}
 	if st.Active.Kind != "trajectory" {
 		t.Fatalf("expected trajectory active got %s", st.Active.Kind)
@@ -138,7 +138,7 @@ func TestGotoOverridesTrajectory(t *testing.T) {
 	}
 	applyCommand(&st, Trajectory{CommandID: "to", Waypoints: wps, Loop: 2}, cfg)
 	for i := 0; i < 10; i++ {
-		StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
+		_ = StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
 	}
 	applyCommand(&st, Goto{CommandID: "g1", Lat: st.Lat + 0.001, Lon: st.Lon + 0.001, Alt: st.Alt}, cfg)
 	if st.Active.Kind != "goto" {
@@ -154,11 +154,11 @@ func TestHoldMidGotoStopsAndFreezes(t *testing.T) {
 	st := NewInitialState(cfg)
 	applyCommand(&st, Goto{CommandID: "g-hold", Lat: st.Lat + 0.01, Lon: st.Lon + 0.01, Alt: st.Alt + 100}, cfg)
 	for i := 0; i < 40; i++ { // 2s
-		StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
+		_ = StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
 	}
 	applyCommand(&st, Hold{CommandID: "h1"}, cfg)
 	for i := 0; i < 20; i++ { // 1s
-		StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
+		_ = StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
 	}
 	if st.Active.Kind != "hold" {
 		t.Fatalf("expected hold, got %s", st.Active.Kind)
@@ -181,11 +181,11 @@ func TestStopReturnsToSpawnThenIdle(t *testing.T) {
 		Loop: -1,
 	}, cfg)
 	for i := 0; i < 40; i++ {
-		StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
+		_ = StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
 	}
 	applyCommand(&st, Stop{CommandID: "s1"}, cfg)
 	for i := 0; i < 2600; i++ { // up to 130s simulated
-		StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
+		_ = StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
 		if st.Active.Kind == "idle" {
 			break
 		}

@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
+	"flightsim/internal/env"
 	"flightsim/internal/pubsub"
 	"flightsim/internal/sim"
 )
@@ -21,6 +23,7 @@ type Handlers struct {
 	Snapshot  *atomic.Pointer[sim.Snapshot]
 	States    *pubsub.Broadcaster[sim.Snapshot]
 	Warnings  *pubsub.Broadcaster[sim.Warning]
+	Env       env.Environment
 }
 
 type gotoRequest struct {
@@ -92,17 +95,30 @@ func (h Handlers) Goto(w http.ResponseWriter, r *http.Request) {
 		Alt:       req.Alt,
 		Speed:     req.Speed,
 	}
+	warnings := h.preScanWarnings(env.Command{
+		Kind:  "goto",
+		Start: h.currentPoint(),
+		Target: &env.Point{
+			Lat: req.Lat,
+			Lon: req.Lon,
+			Alt: req.Alt,
+		},
+	})
 
 	if !h.enqueue(r.Context(), w, cmd) {
 		return
 	}
 
 	slog.Info("command.received", "command_id", commandID, "kind", "goto")
-	writeJSON(w, http.StatusAccepted, map[string]any{
+	resp := map[string]any{
 		"command_id": commandID,
 		"accepted":   true,
 		"superseded": superseded,
-	})
+	}
+	if len(warnings) > 0 {
+		resp["warnings"] = warnings
+	}
+	writeJSON(w, http.StatusAccepted, resp)
 }
 
 func (h Handlers) NotImplementedCommand(w http.ResponseWriter, _ *http.Request) {
@@ -151,14 +167,31 @@ func (h Handlers) Trajectory(w http.ResponseWriter, r *http.Request) {
 		Waypoints: req.Waypoints,
 		Loop:      req.Loop,
 	}
+	points := make([]env.Point, 0, len(req.Waypoints))
+	for _, wp := range req.Waypoints {
+		points = append(points, env.Point{
+			Lat: wp.Lat,
+			Lon: wp.Lon,
+			Alt: wp.Alt,
+		})
+	}
+	warnings := h.preScanWarnings(env.Command{
+		Kind:      "trajectory",
+		Start:     h.currentPoint(),
+		Waypoints: points,
+	})
 	if !h.enqueue(r.Context(), w, cmd) {
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]any{
+	resp := map[string]any{
 		"command_id": commandID,
 		"accepted":   true,
 		"superseded": superseded,
-	})
+	}
+	if len(warnings) > 0 {
+		resp["warnings"] = warnings
+	}
+	writeJSON(w, http.StatusAccepted, resp)
 }
 
 func (h Handlers) Hold(w http.ResponseWriter, r *http.Request) {
@@ -216,4 +249,33 @@ func (h Handlers) superseded() any {
 		return map[string]string{"command_id": cur.Active.CommandID}
 	}
 	return nil
+}
+
+func (h Handlers) currentPoint() *env.Point {
+	cur := h.Snapshot.Load()
+	if cur == nil {
+		return nil
+	}
+	return &env.Point{
+		Lat: cur.Lat,
+		Lon: cur.Lon,
+		Alt: cur.Alt,
+	}
+}
+
+func (h Handlers) preScanWarnings(cmd env.Command) []string {
+	if h.Env == nil {
+		return nil
+	}
+	warnings := h.Env.PreScan(cmd)
+	if h.Warnings != nil {
+		for _, msg := range warnings {
+			h.Warnings.Publish(sim.Warning{
+				Code:    "PRESCAN_WARNING",
+				Message: msg,
+				Context: map[string]any{"kind": strings.ToLower(cmd.Kind)},
+			})
+		}
+	}
+	return warnings
 }

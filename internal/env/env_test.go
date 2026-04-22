@@ -2,6 +2,7 @@ package env
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 )
@@ -45,5 +46,67 @@ func TestHumidityOneCapsGroundSpeedAtSixtyPercent(t *testing.T) {
 	}
 	if math.Abs(adjusted.VUp-3) > 0.01 {
 		t.Fatalf("expected v_up 3, got %.3f", adjusted.VUp)
+	}
+}
+
+func TestTerrainHeightIsDeterministicForSeed(t *testing.T) {
+	t1 := Terrain{Seed: 42, SafetyM: 30}
+	t2 := Terrain{Seed: 42, SafetyM: 30}
+	h1 := t1.height(32.1, 34.8)
+	h2 := t2.height(32.1, 34.8)
+	if math.Abs(h1-h2) > 1e-9 {
+		t.Fatalf("expected deterministic terrain height, got %.12f vs %.12f", h1, h2)
+	}
+}
+
+func TestTerrainPreScanGotoFlagsUnsafeSegment(t *testing.T) {
+	terrain := Terrain{Seed: 42, SafetyM: 30}
+	cmd := Command{
+		Kind: "goto",
+		Start: &Point{
+			Lat: 32.0853,
+			Lon: 34.7818,
+			Alt: -200,
+		},
+		Target: &Point{
+			Lat: 32.10,
+			Lon: 34.80,
+			Alt: -200,
+		},
+	}
+	warnings := terrain.PreScan(cmd)
+	if len(warnings) == 0 {
+		t.Fatal("expected pre-scan warning for below-terrain segment")
+	}
+}
+
+func TestTerrainClampEmitsEnterExitOnce(t *testing.T) {
+	terrain := Terrain{Seed: 42, SafetyM: 30}
+	base := Snapshot{
+		Lat: 32.0853,
+		Lon: 34.7818,
+		Alt: -100,
+		VUp: -2,
+	}
+
+	_, warnings := terrain.Apply(base, 50*time.Millisecond)
+	if len(warnings) != 1 || !strings.HasPrefix(warnings[0], "TERRAIN_CLAMP_ENTER") {
+		t.Fatalf("expected one enter warning, got %v", warnings)
+	}
+
+	_, warnings = terrain.Apply(base, 50*time.Millisecond)
+	if len(warnings) != 0 {
+		t.Fatalf("expected no repeated enter warnings, got %v", warnings)
+	}
+
+	minAlt := terrain.MinAltitude(base.Lat, base.Lon)
+	_, warnings = terrain.Apply(Snapshot{
+		Lat: base.Lat,
+		Lon: base.Lon,
+		Alt: minAlt + 50,
+		VUp: 0,
+	}, 50*time.Millisecond)
+	if len(warnings) != 1 || !strings.HasPrefix(warnings[0], "TERRAIN_CLAMP_EXIT") {
+		t.Fatalf("expected one exit warning, got %v", warnings)
 	}
 }
