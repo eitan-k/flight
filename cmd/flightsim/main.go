@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"log/slog"
@@ -10,17 +9,14 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
-)
 
-type errorEnvelope struct {
-	Error struct {
-		Code    string `json:"code"`
-		Message string `json:"message,omitempty"`
-		Field   string `json:"field,omitempty"`
-	} `json:"error"`
-}
+	"flightsim/internal/api"
+	"flightsim/internal/env"
+	"flightsim/internal/sim"
+)
 
 func parseLevel(raw string) slog.Level {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
@@ -35,15 +31,19 @@ func parseLevel(raw string) slog.Level {
 	}
 }
 
-func writeJSON(w http.ResponseWriter, status int, payload any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(payload)
-}
-
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8080", "HTTP listen address")
 	logLevel := flag.String("log-level", "info", "log level: debug|info|warn|error")
+	startLat := flag.Float64("start-lat", 32.0853, "spawn latitude")
+	startLon := flag.Float64("start-lon", 34.7818, "spawn longitude")
+	startAlt := flag.Float64("start-alt", 1000, "spawn altitude in meters")
+	turnRate := flag.Float64("turn-rate-dps", 3, "max turn rate in deg/s")
+	vzMax := flag.Float64("vz-max", 5, "max vertical speed in m/s")
+	vzPGain := flag.Float64("vz-p-gain", 0.5, "vertical proportional gain")
+	accelMax := flag.Float64("accel-max", 2, "max acceleration in m/s^2")
+	defaultSpeed := flag.Float64("default-speed", 100, "default cruise speed in m/s")
+	tolHoriz := flag.Float64("tol-horiz-m", 50, "horizontal arrival tolerance in meters")
+	tolVert := flag.Float64("tol-vert-m", 10, "vertical arrival tolerance in meters")
 	flag.Parse()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
@@ -52,33 +52,44 @@ func main() {
 	slog.SetDefault(logger)
 
 	startedAt := time.Now()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
-		uptime := int64(time.Since(startedAt).Seconds())
-		writeJSON(w, http.StatusOK, map[string]any{
-			"status":   "ok",
-			"uptime_s": uptime,
-			"tick_hz":  20,
-			"env":      []string{},
-		})
-	})
-	mux.HandleFunc("/state", func(w http.ResponseWriter, _ *http.Request) {
-		env := errorEnvelope{}
-		env.Error.Code = "NOT_READY"
-		writeJSON(w, http.StatusServiceUnavailable, env)
+	cmdCh := make(chan sim.Command, 16)
+	signalCh := make(chan struct{}, 1)
+	var snapshot atomic.Pointer[sim.Snapshot]
+	simCfg := sim.Config{
+		StartLat:      *startLat,
+		StartLon:      *startLon,
+		StartAlt:      *startAlt,
+		TurnRateDPS:   *turnRate,
+		VzMax:         *vzMax,
+		VzPGain:       *vzPGain,
+		AccelMax:      *accelMax,
+		DefaultSpeed:  *defaultSpeed,
+		TolHorizM:     *tolHoriz,
+		TolVertM:      *tolVert,
+		Now:           time.Now,
+		Tick:          50 * time.Millisecond,
+		DrainDeadline: 100 * time.Millisecond,
+	}
+	go sim.Run(ctx, cmdCh, &snapshot, signalCh, env.NoEnv{}, simCfg)
+
+	router := api.NewRouter(api.Handlers{
+		StartedAt: startedAt,
+		TickHz:    20,
+		EnvNames:  []string{},
+		CommandCh: cmdCh,
+		Snapshot:  &snapshot,
 	})
 
 	server := &http.Server{
 		Addr:              *addr,
-		Handler:           mux,
+		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      0,
 		IdleTimeout:       60 * time.Second,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -108,6 +119,7 @@ func main() {
 		slog.Error("http.shutdown.failed", "error", err.Error())
 		os.Exit(1)
 	}
+	close(cmdCh)
 
 	if err := <-errCh; err != nil {
 		slog.Error("http.serve.exit", "error", err.Error())
