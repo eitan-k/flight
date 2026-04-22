@@ -10,7 +10,7 @@
 
   const aircraftIcon = L.divIcon({
     className: "aircraft-icon",
-    html: '<span class="aircraft-glyph">&#9992;</span>',
+    html: '<svg class="aircraft-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.4 7h4.6l-5.1 3.7 1.9 8.3-3.8-3.3-3.8 3.3 1.9-8.3L5 9h4.6L12 2z"></path></svg>',
     iconSize: [24, 24],
     iconAnchor: [12, 12],
   });
@@ -133,7 +133,8 @@
   function updateFromSnapshot(s) {
     const latLng = [s.lat, s.lon];
     aircraftMarker.setLatLng(latLng);
-    setAircraftHeading(s.heading_deg);
+    const visualHeadingDeg = s.ground_speed > 0.01 ? s.course_deg : s.heading_deg;
+    setAircraftHeading(visualHeadingDeg);
 
     breadcrumbs.push(latLng);
     if (breadcrumbs.length > breadcrumbLimit) {
