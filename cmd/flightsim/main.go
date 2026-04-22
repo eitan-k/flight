@@ -15,6 +15,7 @@ import (
 
 	"flightsim/internal/api"
 	"flightsim/internal/env"
+	"flightsim/internal/pubsub"
 	"flightsim/internal/sim"
 )
 
@@ -58,6 +59,8 @@ func main() {
 	cmdCh := make(chan sim.Command, 16)
 	signalCh := make(chan struct{}, 1)
 	var snapshot atomic.Pointer[sim.Snapshot]
+	stateStream := pubsub.NewBroadcaster[sim.Snapshot]()
+	warningStream := pubsub.NewBroadcaster[sim.Warning]()
 	simCfg := sim.Config{
 		StartLat:      *startLat,
 		StartLon:      *startLon,
@@ -74,6 +77,20 @@ func main() {
 		DrainDeadline: 100 * time.Millisecond,
 	}
 	go sim.Run(ctx, cmdCh, &snapshot, signalCh, env.NoEnv{}, simCfg)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-signalCh:
+				cur := snapshot.Load()
+				if cur == nil {
+					continue
+				}
+				stateStream.Publish(*cur)
+			}
+		}
+	}()
 
 	router := api.NewRouter(api.Handlers{
 		StartedAt: startedAt,
@@ -81,6 +98,8 @@ func main() {
 		EnvNames:  []string{},
 		CommandCh: cmdCh,
 		Snapshot:  &snapshot,
+		States:    stateStream,
+		Warnings:  warningStream,
 	})
 
 	server := &http.Server{
@@ -120,6 +139,8 @@ func main() {
 		os.Exit(1)
 	}
 	close(cmdCh)
+	stateStream.Close()
+	warningStream.Close()
 
 	if err := <-errCh; err != nil {
 		slog.Error("http.serve.exit", "error", err.Error())

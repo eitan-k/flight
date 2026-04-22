@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"flightsim/internal/pubsub"
 	"flightsim/internal/sim"
 )
 
@@ -18,6 +19,8 @@ type Handlers struct {
 
 	CommandCh chan<- sim.Command
 	Snapshot  *atomic.Pointer[sim.Snapshot]
+	States    *pubsub.Broadcaster[sim.Snapshot]
+	Warnings  *pubsub.Broadcaster[sim.Warning]
 }
 
 type gotoRequest struct {
