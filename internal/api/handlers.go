@@ -27,6 +27,11 @@ type gotoRequest struct {
 	Speed *float64 `json:"speed,omitempty"`
 }
 
+type trajectoryRequest struct {
+	Waypoints []sim.Waypoint `json:"waypoints"`
+	Loop      int            `json:"loop"`
+}
+
 func (h Handlers) Health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":   "ok",
@@ -109,4 +114,67 @@ func (h Handlers) Goto(w http.ResponseWriter, r *http.Request) {
 
 func (h Handlers) NotImplementedCommand(w http.ResponseWriter, _ *http.Request) {
 	writeError(w, http.StatusNotFound, "NOT_FOUND", "endpoint not implemented yet", "")
+}
+
+func (h Handlers) Trajectory(w http.ResponseWriter, r *http.Request) {
+	var req trajectoryRequest
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "invalid JSON body", "")
+		return
+	}
+	if len(req.Waypoints) < 1 || len(req.Waypoints) > 1024 {
+		writeError(w, http.StatusBadRequest, "INVALID_WAYPOINTS", "waypoints must have 1..1024 entries", "waypoints")
+		return
+	}
+	if req.Loop < -1 || req.Loop > 10000 {
+		writeError(w, http.StatusBadRequest, "INVALID_LOOP", "loop must be in [-1,10000]", "loop")
+		return
+	}
+	for i, wp := range req.Waypoints {
+		if err := validateLatLonAlt(wp.Lat, wp.Lon, wp.Alt); err != nil {
+			if fv, ok := asFieldValidation(err); ok {
+				writeError(w, http.StatusBadRequest, fv.code, fv.message, "waypoints")
+				return
+			}
+			writeError(w, http.StatusBadRequest, "INVALID_WAYPOINT", "invalid waypoint", "waypoints")
+			return
+		}
+		if err := validateSpeed(wp.Speed); err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_SPEED", "invalid waypoint speed", "waypoints")
+			return
+		}
+		_ = i
+	}
+
+	commandID, err := newUUIDv4()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "failed generating command id", "")
+		return
+	}
+	var superseded any
+	if cur := h.Snapshot.Load(); cur != nil && cur.Active.CommandID != "" {
+		superseded = map[string]string{"command_id": cur.Active.CommandID}
+	}
+	cmd := sim.Trajectory{
+		CommandID: commandID,
+		Waypoints: req.Waypoints,
+		Loop:      req.Loop,
+	}
+	sendCtx, cancel := context.WithTimeout(r.Context(), 100*time.Millisecond)
+	defer cancel()
+	select {
+	case <-r.Context().Done():
+		return
+	case <-sendCtx.Done():
+		writeError(w, http.StatusServiceUnavailable, "BACKPRESSURE", "command queue timeout", "")
+		return
+	case h.CommandCh <- cmd:
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"command_id": commandID,
+		"accepted":   true,
+		"superseded": superseded,
+	})
 }

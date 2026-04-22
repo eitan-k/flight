@@ -65,14 +65,50 @@ func StepOnce(st *AircraftState, dt time.Duration, cfg Config, environment env.E
 	}
 
 	if target != nil && reached(*st, *target, c) {
-		st.Active = Active{Kind: "idle"}
-		st.gotoTarget = nil
-		st.targetSpeed = 0
-		st.Speed = 0
-		st.VNorth = 0
-		st.VEast = 0
-		st.VUp = 0
+		if st.Active.Kind == "trajectory" && len(st.trajPoints) > 0 {
+			advanceTrajectory(st, c)
+			return
+		}
+		toIdle(st)
 	}
+}
+
+func advanceTrajectory(st *AircraftState, cfg Config) {
+	st.trajCursor++
+	if st.trajCursor >= len(st.trajPoints) {
+		if st.trajLoops != 0 {
+			st.trajCursor = 0
+			if st.trajLoops > 0 {
+				st.trajLoops--
+			}
+		} else {
+			st.trajPoints = nil
+			st.trajCursor = 0
+			st.trajLoops = 0
+			st.gotoTarget = nil
+			toIdle(st)
+			return
+		}
+	}
+	wp := st.trajPoints[st.trajCursor]
+	st.gotoTarget = &LatLonAlt{Lat: wp.Lat, Lon: wp.Lon, Alt: wp.Alt}
+	if wp.Speed != nil {
+		st.targetSpeed = *wp.Speed
+	} else {
+		st.targetSpeed = cfg.DefaultSpeed
+	}
+	st.Active.Cursor = st.trajCursor
+	st.Active.LoopsLeft = st.trajLoops
+}
+
+func toIdle(st *AircraftState) {
+	st.Active = Active{Kind: "idle"}
+	st.gotoTarget = nil
+	st.targetSpeed = 0
+	st.Speed = 0
+	st.VNorth = 0
+	st.VEast = 0
+	st.VUp = 0
 }
 
 func reached(st AircraftState, target LatLonAlt, cfg Config) bool {

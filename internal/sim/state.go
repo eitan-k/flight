@@ -99,6 +99,9 @@ type AircraftState struct {
 	Active      Active
 	Spawn       LatLonAlt
 	gotoTarget  *LatLonAlt
+	trajPoints  []Waypoint
+	trajCursor  int
+	trajLoops   int
 	targetSpeed float64
 }
 

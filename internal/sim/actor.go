@@ -23,20 +23,7 @@ func Run(ctx context.Context, in <-chan Command, snap *atomic.Pointer[Snapshot],
 		if prevID != "" && prevID != cmd.ID() {
 			slog.Info("command.superseded", "command_id", prevID, "by", cmd.ID())
 		}
-		switch v := cmd.(type) {
-		case Goto:
-			state.gotoTarget = &LatLonAlt{Lat: v.Lat, Lon: v.Lon, Alt: v.Alt}
-			if v.Speed != nil {
-				state.targetSpeed = *v.Speed
-			} else {
-				state.targetSpeed = c.DefaultSpeed
-			}
-			state.Active = Active{
-				Kind:      "goto",
-				CommandID: v.CommandID,
-				Target:    state.gotoTarget,
-			}
-		}
+		applyCommand(&state, cmd, c)
 		slog.Info("command.received", "command_id", cmd.ID(), "kind", cmd.Kind(), "superseded", prevID)
 	}
 
@@ -69,6 +56,51 @@ func Run(ctx context.Context, in <-chan Command, snap *atomic.Pointer[Snapshot],
 			case signal <- struct{}{}:
 			default:
 			}
+		}
+	}
+}
+
+func applyCommand(state *AircraftState, cmd Command, cfg Config) {
+	switch v := cmd.(type) {
+	case Goto:
+		state.trajPoints = nil
+		state.trajCursor = 0
+		state.trajLoops = 0
+		state.gotoTarget = &LatLonAlt{Lat: v.Lat, Lon: v.Lon, Alt: v.Alt}
+		if v.Speed != nil {
+			state.targetSpeed = *v.Speed
+		} else {
+			state.targetSpeed = cfg.DefaultSpeed
+		}
+		state.Active = Active{
+			Kind:      "goto",
+			CommandID: v.CommandID,
+			Target:    state.gotoTarget,
+		}
+	case Trajectory:
+		state.gotoTarget = nil
+		state.trajPoints = append([]Waypoint(nil), v.Waypoints...)
+		state.trajCursor = 0
+		state.trajLoops = v.Loop
+		if len(state.trajPoints) > 0 {
+			wp := state.trajPoints[0]
+			state.gotoTarget = &LatLonAlt{Lat: wp.Lat, Lon: wp.Lon, Alt: wp.Alt}
+			if wp.Speed != nil {
+				state.targetSpeed = *wp.Speed
+			} else {
+				state.targetSpeed = cfg.DefaultSpeed
+			}
+		}
+		activeWps := make([]LatLonAlt, 0, len(v.Waypoints))
+		for _, wp := range v.Waypoints {
+			activeWps = append(activeWps, LatLonAlt{Lat: wp.Lat, Lon: wp.Lon, Alt: wp.Alt})
+		}
+		state.Active = Active{
+			Kind:      "trajectory",
+			CommandID: v.CommandID,
+			Waypoints: activeWps,
+			Cursor:    0,
+			LoopsLeft: v.Loop,
 		}
 	}
 }
