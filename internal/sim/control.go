@@ -12,6 +12,14 @@ func StepOnce(st *AircraftState, dt time.Duration, cfg Config, environment env.E
 	c := cfg.withDefaults()
 	dtS := dt.Seconds()
 
+	if st.Active.Kind == "hold" {
+		st.Speed = 0
+		st.VNorth = 0
+		st.VEast = 0
+		st.VUp = 0
+		return
+	}
+
 	var target *LatLonAlt
 	if st.gotoTarget != nil {
 		target = st.gotoTarget

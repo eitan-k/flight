@@ -102,5 +102,31 @@ func applyCommand(state *AircraftState, cmd Command, cfg Config) {
 			Cursor:    0,
 			LoopsLeft: v.Loop,
 		}
+	case Hold:
+		state.gotoTarget = nil
+		state.trajPoints = nil
+		state.trajCursor = 0
+		state.trajLoops = 0
+		state.targetSpeed = 0
+		state.Speed = 0
+		state.VNorth = 0
+		state.VEast = 0
+		state.VUp = 0
+		state.Active = Active{
+			Kind:      "hold",
+			CommandID: v.CommandID,
+		}
+	case Stop:
+		state.trajPoints = nil
+		state.trajCursor = 0
+		state.trajLoops = 0
+		spawn := state.Spawn
+		state.gotoTarget = &LatLonAlt{Lat: spawn.Lat, Lon: spawn.Lon, Alt: spawn.Alt}
+		state.targetSpeed = cfg.DefaultSpeed
+		state.Active = Active{
+			Kind:      "stop",
+			CommandID: v.CommandID,
+			Target:    &LatLonAlt{Lat: spawn.Lat, Lon: spawn.Lon, Alt: spawn.Alt},
+		}
 	}
 }

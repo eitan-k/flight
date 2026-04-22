@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"flightsim/internal/env"
+	"flightsim/internal/geo"
 )
 
 func testConfig() Config {
@@ -145,5 +146,57 @@ func TestGotoOverridesTrajectory(t *testing.T) {
 	}
 	if len(st.Active.Waypoints) != 0 {
 		t.Fatalf("expected waypoints cleared on override")
+	}
+}
+
+func TestHoldMidGotoStopsAndFreezes(t *testing.T) {
+	cfg := testConfig()
+	st := NewInitialState(cfg)
+	applyCommand(&st, Goto{CommandID: "g-hold", Lat: st.Lat + 0.01, Lon: st.Lon + 0.01, Alt: st.Alt + 100}, cfg)
+	for i := 0; i < 40; i++ { // 2s
+		StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
+	}
+	applyCommand(&st, Hold{CommandID: "h1"}, cfg)
+	for i := 0; i < 20; i++ { // 1s
+		StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
+	}
+	if st.Active.Kind != "hold" {
+		t.Fatalf("expected hold, got %s", st.Active.Kind)
+	}
+	if st.Speed != 0 {
+		t.Fatalf("expected speed zero in hold, got %.3f", st.Speed)
+	}
+}
+
+func TestStopReturnsToSpawnThenIdle(t *testing.T) {
+	cfg := testConfig()
+	st := NewInitialState(cfg)
+	spawn := st.Spawn
+	applyCommand(&st, Trajectory{
+		CommandID: "traj-stop",
+		Waypoints: []Waypoint{
+			{Lat: st.Lat + 0.005, Lon: st.Lon + 0.005, Alt: st.Alt + 120},
+			{Lat: st.Lat + 0.006, Lon: st.Lon + 0.004, Alt: st.Alt + 140},
+		},
+		Loop: -1,
+	}, cfg)
+	for i := 0; i < 40; i++ {
+		StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
+	}
+	applyCommand(&st, Stop{CommandID: "s1"}, cfg)
+	for i := 0; i < 2600; i++ { // up to 130s simulated
+		StepOnce(&st, 50*time.Millisecond, cfg, env.NoEnv{})
+		if st.Active.Kind == "idle" {
+			break
+		}
+	}
+	if st.Active.Kind != "idle" {
+		t.Fatalf("expected idle after stop, got %s", st.Active.Kind)
+	}
+	if hypot(st.VNorth, st.VEast) >= 0.5 {
+		t.Fatalf("expected ground speed < 0.5, got %.3f", hypot(st.VNorth, st.VEast))
+	}
+	if d, _ := geo.DistanceBearing(st.Lat, st.Lon, spawn.Lat, spawn.Lon); d > cfg.TolHorizM {
+		t.Fatalf("expected near spawn, distance %.1f m", d)
 	}
 }

@@ -8,7 +8,7 @@ func NewRouter(h Handlers) http.Handler {
 	mux.HandleFunc("GET /state", h.State)
 	mux.HandleFunc("POST /command/goto", h.Goto)
 	mux.HandleFunc("POST /command/trajectory", h.Trajectory)
-	mux.HandleFunc("/command/stop", h.NotImplementedCommand)
-	mux.HandleFunc("/command/hold", h.NotImplementedCommand)
+	mux.HandleFunc("POST /command/stop", h.Stop)
+	mux.HandleFunc("POST /command/hold", h.Hold)
 	return Recover(LimitBody(mux))
 }

@@ -80,10 +80,7 @@ func (h Handlers) Goto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var superseded any
-	if cur := h.Snapshot.Load(); cur != nil && cur.Active.CommandID != "" {
-		superseded = map[string]string{"command_id": cur.Active.CommandID}
-	}
+	superseded := h.superseded()
 
 	cmd := sim.Goto{
 		CommandID: commandID,
@@ -93,15 +90,8 @@ func (h Handlers) Goto(w http.ResponseWriter, r *http.Request) {
 		Speed:     req.Speed,
 	}
 
-	sendCtx, cancel := context.WithTimeout(r.Context(), 100*time.Millisecond)
-	defer cancel()
-	select {
-	case <-r.Context().Done():
+	if !h.enqueue(r.Context(), w, cmd) {
 		return
-	case <-sendCtx.Done():
-		writeError(w, http.StatusServiceUnavailable, "BACKPRESSURE", "command queue timeout", "")
-		return
-	case h.CommandCh <- cmd:
 	}
 
 	slog.Info("command.received", "command_id", commandID, "kind", "goto")
@@ -132,7 +122,7 @@ func (h Handlers) Trajectory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_LOOP", "loop must be in [-1,10000]", "loop")
 		return
 	}
-	for i, wp := range req.Waypoints {
+	for _, wp := range req.Waypoints {
 		if err := validateLatLonAlt(wp.Lat, wp.Lon, wp.Alt); err != nil {
 			if fv, ok := asFieldValidation(err); ok {
 				writeError(w, http.StatusBadRequest, fv.code, fv.message, "waypoints")
@@ -145,7 +135,6 @@ func (h Handlers) Trajectory(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "INVALID_SPEED", "invalid waypoint speed", "waypoints")
 			return
 		}
-		_ = i
 	}
 
 	commandID, err := newUUIDv4()
@@ -153,28 +142,75 @@ func (h Handlers) Trajectory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "failed generating command id", "")
 		return
 	}
-	var superseded any
-	if cur := h.Snapshot.Load(); cur != nil && cur.Active.CommandID != "" {
-		superseded = map[string]string{"command_id": cur.Active.CommandID}
-	}
+	superseded := h.superseded()
 	cmd := sim.Trajectory{
 		CommandID: commandID,
 		Waypoints: req.Waypoints,
 		Loop:      req.Loop,
 	}
-	sendCtx, cancel := context.WithTimeout(r.Context(), 100*time.Millisecond)
-	defer cancel()
-	select {
-	case <-r.Context().Done():
+	if !h.enqueue(r.Context(), w, cmd) {
 		return
-	case <-sendCtx.Done():
-		writeError(w, http.StatusServiceUnavailable, "BACKPRESSURE", "command queue timeout", "")
-		return
-	case h.CommandCh <- cmd:
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"command_id": commandID,
 		"accepted":   true,
 		"superseded": superseded,
 	})
+}
+
+func (h Handlers) Hold(w http.ResponseWriter, r *http.Request) {
+	commandID, err := newUUIDv4()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "failed generating command id", "")
+		return
+	}
+	superseded := h.superseded()
+	cmd := sim.Hold{CommandID: commandID}
+	if !h.enqueue(r.Context(), w, cmd) {
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"command_id": commandID,
+		"accepted":   true,
+		"superseded": superseded,
+	})
+}
+
+func (h Handlers) Stop(w http.ResponseWriter, r *http.Request) {
+	commandID, err := newUUIDv4()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "failed generating command id", "")
+		return
+	}
+	superseded := h.superseded()
+	cmd := sim.Stop{CommandID: commandID}
+	if !h.enqueue(r.Context(), w, cmd) {
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"command_id": commandID,
+		"accepted":   true,
+		"superseded": superseded,
+	})
+}
+
+func (h Handlers) enqueue(ctx context.Context, w http.ResponseWriter, cmd sim.Command) bool {
+	sendCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-sendCtx.Done():
+		writeError(w, http.StatusServiceUnavailable, "BACKPRESSURE", "command queue timeout", "")
+		return false
+	case h.CommandCh <- cmd:
+		return true
+	}
+}
+
+func (h Handlers) superseded() any {
+	if cur := h.Snapshot.Load(); cur != nil && cur.Active.CommandID != "" {
+		return map[string]string{"command_id": cur.Active.CommandID}
+	}
+	return nil
 }
