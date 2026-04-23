@@ -38,7 +38,7 @@ func main() {
 	startLat := flag.Float64("start-lat", 32.0853, "spawn latitude")
 	startLon := flag.Float64("start-lon", 34.7818, "spawn longitude")
 	startAlt := flag.Float64("start-alt", 1000, "spawn altitude in meters")
-	turnRate := flag.Float64("turn-rate-dps", 3, "max turn rate in deg/s")
+	turnRate := flag.Float64("turn-rate-dps", 30, "max turn rate in deg/s")
 	vzMax := flag.Float64("vz-max", 5, "max vertical speed in m/s")
 	vzPGain := flag.Float64("vz-p-gain", 0.5, "vertical proportional gain")
 	accelMax := flag.Float64("accel-max", 2, "max acceleration in m/s^2")

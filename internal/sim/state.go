@@ -53,7 +53,7 @@ type Config struct {
 
 func (c Config) withDefaults() Config {
 	if c.TurnRateDPS == 0 {
-		c.TurnRateDPS = 3
+		c.TurnRateDPS = 30
 	}
 	if c.VzMax == 0 {
 		c.VzMax = 5
