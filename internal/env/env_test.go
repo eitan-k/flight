@@ -110,3 +110,37 @@ func TestTerrainClampEmitsEnterExitOnce(t *testing.T) {
 		t.Fatalf("expected one exit warning, got %v", warnings)
 	}
 }
+
+func TestTerrainPreScanBudgetExhaustedWarns(t *testing.T) {
+	terrain := Terrain{
+		Seed:              42,
+		SafetyM:           30,
+		PreScanMaxSamples: 1,
+	}
+	cmd := Command{
+		Kind: "trajectory",
+		Start: &Point{
+			Lat: 32.0853,
+			Lon: 34.7818,
+			Alt: 1000,
+		},
+		Waypoints: []Point{
+			{Lat: 32.6853, Lon: 34.7818, Alt: 1000},
+			{Lat: 33.2853, Lon: 34.7818, Alt: 1000},
+		},
+	}
+	warnings := terrain.PreScan(cmd)
+	if len(warnings) == 0 {
+		t.Fatal("expected budget warning for truncated pre-scan")
+	}
+	foundBudget := false
+	for _, w := range warnings {
+		if strings.Contains(w, "budget exhausted") {
+			foundBudget = true
+			break
+		}
+	}
+	if !foundBudget {
+		t.Fatalf("expected budget warning, got %v", warnings)
+	}
+}

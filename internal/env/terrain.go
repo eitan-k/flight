@@ -11,6 +11,9 @@ const terrainGridDeg = 0.001
 type Terrain struct {
 	Seed    int64
 	SafetyM float64
+	// PreScanMaxSamples bounds pre-scan work per command to avoid pathological request cost.
+	// Zero or negative uses a safe default.
+	PreScanMaxSamples int
 	inClamp bool
 }
 
@@ -40,13 +43,21 @@ func (t *Terrain) MinAltitude(lat, lon float64) float64 {
 }
 
 func (t *Terrain) PreScan(cmd Command) []string {
+	budget := t.PreScanMaxSamples
+	if budget <= 0 {
+		budget = 50_000
+	}
 	switch cmd.Kind {
 	case "goto":
 		if cmd.Start == nil || cmd.Target == nil {
 			return nil
 		}
-		if segmentViolates(*cmd.Start, *cmd.Target, t.MinAltitude) {
+		violates, exhausted := segmentViolates(*cmd.Start, *cmd.Target, t.MinAltitude, &budget)
+		if violates {
 			return []string{"terrain below safety on goto segment"}
+		}
+		if exhausted {
+			return []string{"terrain pre-scan budget exhausted; warning coverage is partial"}
 		}
 	case "trajectory":
 		if cmd.Start == nil || len(cmd.Waypoints) == 0 {
@@ -55,8 +66,13 @@ func (t *Terrain) PreScan(cmd Command) []string {
 		warnings := make([]string, 0)
 		prev := *cmd.Start
 		for idx, wp := range cmd.Waypoints {
-			if segmentViolates(prev, wp, t.MinAltitude) {
+			violates, exhausted := segmentViolates(prev, wp, t.MinAltitude, &budget)
+			if violates {
 				warnings = append(warnings, fmt.Sprintf("terrain below safety on segment %d", idx+1))
+			}
+			if exhausted {
+				warnings = append(warnings, "terrain pre-scan budget exhausted; warning coverage is partial")
+				return warnings
 			}
 			prev = wp
 		}
@@ -97,22 +113,28 @@ func (t *Terrain) nodeValue(x, y int64) float64 {
 	return float64(h&0xFFFFFF) / float64(0xFFFFFF)
 }
 
-func segmentViolates(a, b Point, minFn func(lat, lon float64) float64) bool {
+func segmentViolates(a, b Point, minFn func(lat, lon float64) float64, budget *int) (violates bool, exhausted bool) {
 	dist := horizontalMeters(a, b)
 	steps := int(math.Ceil(dist / 500.0))
 	if steps < 1 {
 		steps = 1
 	}
 	for i := 0; i <= steps; i++ {
+		if budget != nil {
+			if *budget <= 0 {
+				return false, true
+			}
+			*budget--
+		}
 		t := float64(i) / float64(steps)
 		lat := lerp(a.Lat, b.Lat, t)
 		lon := lerp(a.Lon, b.Lon, t)
 		alt := lerp(a.Alt, b.Alt, t)
 		if alt < minFn(lat, lon) {
-			return true
+			return true, false
 		}
 	}
-	return false
+	return false, false
 }
 
 func horizontalMeters(a, b Point) float64 {
