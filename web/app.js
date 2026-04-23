@@ -48,6 +48,8 @@
   let breadcrumbs = [];
   let draftWaypoints = [];
   let warningLines = [];
+  let activeRoute = [];
+  let lastRouteCommandId = "";
 
   tabs.forEach((tab) => {
     tab.addEventListener("click", function () {
@@ -145,6 +147,14 @@
     const active = s.active_command || {};
     activeKindEl.textContent = active.kind || "idle";
     activeCommandIdEl.textContent = active.command_id || "-";
+    const activeCommandId = active.command_id || "";
+    if (!activeCommandId && lastRouteCommandId !== "") {
+      activeRoute = [];
+      lastRouteCommandId = "";
+      redrawActiveRoute();
+    } else if (activeCommandId && activeCommandId !== lastRouteCommandId) {
+      refreshActiveRoute(activeCommandId);
+    }
 
     telemetryEl.textContent =
       "Lat " + s.lat.toFixed(6) +
@@ -154,12 +164,15 @@
       "m/s | Hdg " + s.heading_deg.toFixed(1) +
       "\u00b0 | Crs " + s.course_deg.toFixed(1) + "\u00b0";
 
-    const activeWps = Array.isArray(active.waypoints) ? active.waypoints : [];
-    activeTrajectory.setLatLngs(activeWps.map(function (wp) {
+    maybeRecenter(latLng);
+  }
+
+  function redrawActiveRoute() {
+    activeTrajectory.setLatLngs(activeRoute.map(function (wp) {
       return [wp.lat, wp.lon];
     }));
     activeWaypointMarkers.clearLayers();
-    activeWps.forEach(function (wp, idx) {
+    activeRoute.forEach(function (wp, idx) {
       const marker = L.circleMarker([wp.lat, wp.lon], {
         radius: 5,
         color: "#10b981",
@@ -169,8 +182,29 @@
       marker.bindTooltip(String(idx), { permanent: true, direction: "right" });
       marker.addTo(activeWaypointMarkers);
     });
+  }
 
-    maybeRecenter(latLng);
+  function refreshActiveRoute(expectedCommandId) {
+    fetch("/state")
+      .then(function (res) {
+        return res.json();
+      })
+      .then(function (state) {
+        const active = state.active_command || {};
+        const cmdID = active.command_id || "";
+        if (expectedCommandId && cmdID !== expectedCommandId) {
+          return;
+        }
+        const activeWps = Array.isArray(active.waypoints) ? active.waypoints : [];
+        activeRoute = activeWps.map(function (wp) {
+          return { lat: wp.lat, lon: wp.lon };
+        });
+        lastRouteCommandId = cmdID;
+        redrawActiveRoute();
+      })
+      .catch(function () {
+        // Route refresh is best-effort; live telemetry still updates via SSE.
+      });
   }
 
   function maybeRecenter(latLng) {
@@ -211,9 +245,12 @@
       })
       .then(function (result) {
         apiResultEl.textContent = JSON.stringify(result, null, 2);
-        if (result.status === 202 && path === "/command/trajectory") {
-          draftWaypoints = [];
-          redrawDraftWaypoints();
+        if (result.status === 202) {
+          if (path === "/command/trajectory") {
+            draftWaypoints = [];
+            redrawDraftWaypoints();
+          }
+          refreshActiveRoute();
         }
       })
       .catch(function (err) {
@@ -225,6 +262,7 @@
     const source = new EventSource("/stream");
     source.addEventListener("open", function () {
       connStatus.textContent = "connected";
+      refreshActiveRoute();
     });
     source.addEventListener("error", function () {
       connStatus.textContent = "reconnecting";

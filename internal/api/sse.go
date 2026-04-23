@@ -4,7 +4,55 @@ import (
 	"encoding/json"
 	"net/http"
 	"time"
+
+	"flightsim/internal/sim"
 )
+
+type sseActiveCommand struct {
+	Kind      string         `json:"kind"`
+	CommandID string         `json:"command_id,omitempty"`
+	Target    *sim.LatLonAlt `json:"target,omitempty"`
+	Cursor    int            `json:"cursor,omitempty"`
+	LoopsLeft int            `json:"loops_left,omitempty"`
+}
+
+type sseState struct {
+	Lat         float64          `json:"lat"`
+	Lon         float64          `json:"lon"`
+	Alt         float64          `json:"alt"`
+	VNorth      float64          `json:"v_north"`
+	VEast       float64          `json:"v_east"`
+	VUp         float64          `json:"v_up"`
+	GroundSpeed float64          `json:"ground_speed"`
+	HeadingDeg  float64          `json:"heading_deg"`
+	CourseDeg   float64          `json:"course_deg"`
+	TimestampMs int64            `json:"timestamp_unix_ms"`
+	Active      sseActiveCommand `json:"active_command"`
+	Warnings    []string         `json:"warnings,omitempty"`
+}
+
+func toSSEState(s sim.Snapshot) sseState {
+	return sseState{
+		Lat:         s.Lat,
+		Lon:         s.Lon,
+		Alt:         s.Alt,
+		VNorth:      s.VNorth,
+		VEast:       s.VEast,
+		VUp:         s.VUp,
+		GroundSpeed: s.GroundSpeed,
+		HeadingDeg:  s.HeadingDeg,
+		CourseDeg:   s.CourseDeg,
+		TimestampMs: s.TimestampMs,
+		Active: sseActiveCommand{
+			Kind:      s.Active.Kind,
+			CommandID: s.Active.CommandID,
+			Target:    s.Active.Target,
+			Cursor:    s.Active.Cursor,
+			LoopsLeft: s.Active.LoopsLeft,
+		},
+		Warnings: s.Warnings,
+	}
+}
 
 func (h Handlers) Stream(w http.ResponseWriter, r *http.Request) {
 	if h.States == nil || h.Warnings == nil {
@@ -28,7 +76,7 @@ func (h Handlers) Stream(w http.ResponseWriter, r *http.Request) {
 	warningCh := h.Warnings.Subscribe(r.Context())
 
 	if cur := h.Snapshot.Load(); cur != nil {
-		if !writeSSEEvent(w, "state", cur) {
+		if !writeSSEEvent(w, "state", toSSEState(*cur)) {
 			return
 		}
 		flusher.Flush()
@@ -45,7 +93,7 @@ func (h Handlers) Stream(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			if !writeSSEEvent(w, "state", state) {
+			if !writeSSEEvent(w, "state", toSSEState(state)) {
 				return
 			}
 			flusher.Flush()
