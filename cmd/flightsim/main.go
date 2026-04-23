@@ -180,7 +180,6 @@ func main() {
 		slog.Error("http.shutdown.failed", "error", err.Error())
 		os.Exit(1)
 	}
-	close(cmdCh)
 	stateStream.Close()
 	warningStream.Close()
 

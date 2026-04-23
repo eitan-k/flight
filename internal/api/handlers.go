@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -58,9 +59,7 @@ func (h Handlers) State(w http.ResponseWriter, _ *http.Request) {
 
 func (h Handlers) Goto(w http.ResponseWriter, r *http.Request) {
 	var req gotoRequest
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
+	if err := decodeJSONBody(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_JSON", "invalid JSON body", "")
 		return
 	}
@@ -127,9 +126,7 @@ func (h Handlers) NotImplementedCommand(w http.ResponseWriter, _ *http.Request) 
 
 func (h Handlers) Trajectory(w http.ResponseWriter, r *http.Request) {
 	var req trajectoryRequest
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
+	if err := decodeJSONBody(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_JSON", "invalid JSON body", "")
 		return
 	}
@@ -278,4 +275,16 @@ func (h Handlers) preScanWarnings(cmd env.Command) []string {
 		}
 	}
 	return warnings
+}
+
+func decodeJSONBody(r *http.Request, dst any) error {
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
 }

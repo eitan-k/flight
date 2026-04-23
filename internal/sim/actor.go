@@ -31,16 +31,17 @@ func Run(ctx context.Context, in <-chan Command, snap *atomic.Pointer[Snapshot],
 		select {
 		case <-ctx.Done():
 			deadline := time.NewTimer(c.DrainDeadline)
-			defer deadline.Stop()
 			for {
 				select {
-				case cmd := <-in:
+				case cmd, ok := <-in:
+					if !ok {
+						deadline.Stop()
+						return
+					}
 					if cmd != nil {
 						handleCommand(cmd)
 					}
 				case <-deadline.C:
-					return
-				default:
 					return
 				}
 			}

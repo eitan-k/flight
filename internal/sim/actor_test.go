@@ -1,12 +1,29 @@
 package sim
 
 import (
+	"context"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"flightsim/internal/env"
 	"flightsim/internal/geo"
 )
+
+type signalCommand struct {
+	once *sync.Once
+	ch   chan struct{}
+}
+
+func (c signalCommand) ID() string {
+	c.once.Do(func() { close(c.ch) })
+	return "signal-cmd"
+}
+
+func (c signalCommand) Kind() string {
+	return "signal"
+}
 
 func testConfig() Config {
 	return Config{
@@ -198,5 +215,43 @@ func TestStopReturnsToSpawnThenIdle(t *testing.T) {
 	}
 	if d, _ := geo.DistanceBearing(st.Lat, st.Lon, spawn.Lat, spawn.Lon); d > cfg.TolHorizM {
 		t.Fatalf("expected near spawn, distance %.1f m", d)
+	}
+}
+
+func TestRunDrainsCommandsUntilDeadline(t *testing.T) {
+	cmdCh := make(chan Command, 1)
+	signalCh := make(chan struct{}, 1)
+	var snap atomic.Pointer[Snapshot]
+	cfg := testConfig()
+	cfg.Tick = 10 * time.Millisecond
+	cfg.DrainDeadline = 120 * time.Millisecond
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Run(ctx, cmdCh, &snap, signalCh, env.NoEnv{}, cfg)
+	}()
+
+	// Ensure Run enters select loop before cancellation.
+	time.Sleep(15 * time.Millisecond)
+	cancel()
+	time.Sleep(20 * time.Millisecond)
+	handled := make(chan struct{})
+	cmdCh <- signalCommand{
+		once: &sync.Once{},
+		ch:   handled,
+	}
+
+	select {
+	case <-handled:
+	case <-time.After(300 * time.Millisecond):
+		t.Fatal("expected command enqueued after cancel to be drained before deadline")
+	}
+
+	select {
+	case <-done:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("run did not stop in expected time")
 	}
 }
