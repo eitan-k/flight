@@ -82,7 +82,7 @@ curl.exe -N http://127.0.0.1:8080/stream
 
 ### Screenshot
 
-Screenshot capture should be done locally after launching the service because this execution environment is terminal-only.
+![Flight Simulator UI](./screenshot.png)
 
 ## Assumptions and tradeoffs
 
@@ -130,7 +130,7 @@ This section records every non-trivial decision that was not literally dictated 
 
 ### Control law
 
-- **Rate-limited turns at 3 °/s.** Rejected alternative: instant heading snap — trivial but unrealistic and does not exercise `dt`.
+- **Rate-limited turns at 30 °/s.** Rejected alternative: instant heading snap — trivial but unrealistic and does not exercise `dt`.
 - **Altitude as a P-controller** (`kp = 0.5`, `|vz| ≤ 5 m/s`). Simple, stable, legible. Rejected alternatives: PID (overkill), step function (overshoots).
 - **Horizontal accel cap 2 m/s².** Aircraft ramps smoothly instead of teleporting from 0 to cruise.
 - **Arrival = sphere tolerance** (50 m horizontal, 10 m vertical). Known limitation: a fast-enough aircraft with a tight turn could overshoot the sphere; pass-abeam capture is documented as out of scope.
