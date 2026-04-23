@@ -13,10 +13,10 @@ import (
 	"syscall"
 	"time"
 
-	"flightsim/internal/api"
-	"flightsim/internal/env"
-	"flightsim/internal/pubsub"
-	"flightsim/internal/sim"
+	"github.com/eitan-k/flight/internal/api"
+	"github.com/eitan-k/flight/internal/env"
+	"github.com/eitan-k/flight/internal/pubsub"
+	"github.com/eitan-k/flight/internal/sim"
 )
 
 func parseLevel(raw string) slog.Level {

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"flightsim/internal/env"
-	"flightsim/internal/geo"
+	"github.com/eitan-k/flight/internal/env"
+	"github.com/eitan-k/flight/internal/geo"
 )
 
 type signalCommand struct {

@@ -4,8 +4,8 @@ import (
 	"math"
 	"time"
 
-	"flightsim/internal/env"
-	"flightsim/internal/geo"
+	"github.com/eitan-k/flight/internal/env"
+	"github.com/eitan-k/flight/internal/geo"
 )
 
 func StepOnce(st *AircraftState, dt time.Duration, cfg Config, environment env.Environment) []string {

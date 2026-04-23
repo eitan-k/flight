@@ -7,8 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"flightsim/internal/env"
-	"flightsim/internal/sim"
+	"github.com/eitan-k/flight/internal/env"
+	"github.com/eitan-k/flight/internal/sim"
 )
 
 func newTestHandlers() Handlers {

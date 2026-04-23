@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"flightsim/internal/sim"
+	"github.com/eitan-k/flight/internal/sim"
 )
 
 type sseActiveCommand struct {

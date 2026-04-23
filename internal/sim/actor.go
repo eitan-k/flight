@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"flightsim/internal/env"
+	"github.com/eitan-k/flight/internal/env"
 )
 
 func Run(ctx context.Context, in <-chan Command, snap *atomic.Pointer[Snapshot], signal chan<- struct{}, environment env.Environment, cfg Config) {

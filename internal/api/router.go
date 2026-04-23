@@ -3,7 +3,7 @@ package api
 import (
 	"net/http"
 
-	webui "flightsim/web"
+	webui "github.com/eitan-k/flight/web"
 )
 
 func NewRouter(h Handlers) http.Handler {

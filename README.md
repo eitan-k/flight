@@ -99,7 +99,7 @@ This section records every non-trivial decision that was not literally dictated 
 
 - **Go + REST/JSON** over stdlib `net/http`, no third-party router. Rejected alternatives: gRPC (friction for curl demos), chi/gin (extra dep for no real benefit).
 - **Standard library only** at runtime. UUIDv4 is generated with `crypto/rand`. Leaflet is loaded from the CDN in the UI only. Rejected alternative: vendor `google/uuid` and `gorilla/mux` — saves 10 lines, costs module hygiene.
-- **Module name** `flightsim` locally; renamed to `github.com/<user>/<repo>` at push time. Rejected alternative: pre-committing a GitHub path — couples the plan to a URL we did not have at design time.
+- **Module path** is `github.com/eitan-k/flight`. Rejected alternative: keeping a local-only module path long-term — breaks `go get` and external consumption.
 
 ### Coordinates, units, and math
 
@@ -252,11 +252,10 @@ flowchart LR
 
 ## Push to GitHub (after local verification)
 
-Keep module path as `flightsim` while developing locally. Before pushing publicly:
+The module path is already set for GitHub. Push with:
 
 ```powershell
-go mod edit -module github.com/<user>/<repo>
 go mod tidy
-git remote add origin https://github.com/<user>/<repo>.git
+git remote add origin https://github.com/eitan-k/flight.git
 git push -u origin main --tags
 ```

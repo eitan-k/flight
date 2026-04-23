@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"flightsim/internal/sim"
+	"github.com/eitan-k/flight/internal/sim"
 )
 
 func TestToSSEStateOmitsWaypointList(t *testing.T) {

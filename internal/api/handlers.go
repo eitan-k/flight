@@ -10,9 +10,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"flightsim/internal/env"
-	"flightsim/internal/pubsub"
-	"flightsim/internal/sim"
+	"github.com/eitan-k/flight/internal/env"
+	"github.com/eitan-k/flight/internal/pubsub"
+	"github.com/eitan-k/flight/internal/sim"
 )
 
 type Handlers struct {
